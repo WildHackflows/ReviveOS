@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "required": [
+    "run_id",
+    "ts",
+    "repo",
+    "arm",
+    "outcome",
+    "metrics",
+    "environment_fingerprint",
+    "artifacts_ref",
+    "failures"
+  ],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "ts": {"type": "string", "format": "date-time"},
+    "repo": {"type": "string", "minLength": 1},
+    "arm": {"enum": ["A", "B", "C", "D"]},
+    "outcome": {"enum": ["pending", "succeeded", "failed"]},
+    "metrics": {"type": "object"},
+    "environment_fingerprint": {"type": "object"},
+    "artifacts_ref": {"type": ["string", "null"]},
+    "failures": {"type": "array", "items": {"type": "object"}}
+  },
+  "additionalProperties": false
+}

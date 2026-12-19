@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "required": [
+    "repo",
+    "commit_pinned",
+    "license",
+    "stars_at_pin",
+    "last_activity",
+    "death_reasons",
+    "size_mb",
+    "has_tests",
+    "has_ci",
+    "has_dockerfile",
+    "python_requires_evidence",
+    "notes"
+  ],
+  "properties": {
+    "repo": {"type": "string", "pattern": "^[^/\\s]+/[^/\\s]+$"},
+    "commit_pinned": {"type": "string", "pattern": "^[0-9a-fA-F]{7,64}$"},
+    "license": {
+      "type": "string"
+    },
+    "stars_at_pin": {"type": "integer", "minimum": 0},
+    "last_activity": {"type": "string", "minLength": 1},
+    "death_reasons": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]}},
+    "size_mb": {"type": "number", "minimum": 0},
+    "has_tests": {"type": "boolean"},
+    "has_ci": {"type": "boolean"},
+    "has_dockerfile": {"type": "boolean"},
+    "python_requires_evidence": {"type": "string"},
+    "notes": {"type": "string", "minLength": 1}
+  },
+  "additionalProperties": false
+}

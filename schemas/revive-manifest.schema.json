@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reviveos.dev/schemas/revive-manifest.schema.json",
+  "title": "Revive capsule manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "source",
+    "genome_ref",
+    "behavior",
+    "score",
+    "patches",
+    "sbom_digest",
+    "provenance",
+    "status"
+  ],
+  "properties": {
+    "format": {
+      "const": "revive/v1"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "commit"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "uri"
+        },
+        "commit": {
+          "type": "string",
+          "minLength": 7
+        },
+        "license": {
+          "type": "string",
+          "description": "SPDX identifier detected in the source tree, or NOASSERTION when no license file was found. Redistribution of a capsule with NOASSERTION requires manual legal review."
+        },
+        "license_source": {
+          "type": "string",
+          "enum": [
+            "LICENSE",
+            "LICENSE.txt",
+            "LICENSE.md",
+            "COPYING",
+            "pyproject.toml",
+            "setup.py",
+            "setup.cfg",
+            "package.json",
+            "NOASSERTION"
+          ],
+          "description": "Which file the license identifier was read from."
+        }
+      }
+    },
+    "genome_ref": {
+      "type": "string"
+    },
+    "behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compatibility"
+      ],
+      "properties": {
+        "compatibility": {
+          "type": "string"
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "components"
+      ],
+      "properties": {
+        "total": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "components": {
+          "type": "object"
+        }
+      }
+    },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sbom_digest": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence",
+        "llm_traces"
+      ],
+      "properties": {
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "llm_traces": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "alive",
+        "partial",
+        "dead"
+      ]
+    }
+  }
+}

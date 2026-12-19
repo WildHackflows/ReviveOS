@@ -1,0 +1,163 @@
+# ReviveOS CI quality gate (T-INIT-03).
+#
+# Order is contractual: ruff -> mypy -> pytest (unit) -> jsonschema contracts ->
+# global rules. This workflow only ever verifies the tree; shipping/rollout
+# belongs to the T-PRD stack, so no release or rollout action appears here.
+# Global rule §6.6: never bypass this gate.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: quality gate (ruff -> mypy -> pytest -> contracts -> global rules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: sync uv workspace (locked)
+        run: uv sync --all-packages --frozen
+
+      # Scope is the whole Python surface, stated explicitly: `ruff format .`
+      # walks non-Python root entries that ruff cannot map to a source file.
+      - name: ruff lint
+        run: >-
+          uv run ruff check
+          packages/core/src cli/src agents/src apps/api/src apps/api/alembic tests tools benchmarks/revivebench/src
+
+      - name: ruff format check
+        run: >-
+          uv run ruff format --check
+          packages/core/src cli/src agents/src apps/api/src apps/api/alembic tests tools benchmarks/revivebench/src
+
+      - name: mypy (packages/core cli agents apps/api revivebench)
+        run: uv run mypy packages/core/src cli/src agents/src apps/api/src benchmarks/revivebench/src
+
+      - name: pytest (unit layer)
+        run: uv run pytest -q tests -m "not requires_docker"
+
+      - name: jsonschema contracts
+        run: |
+          uv run python tools/check_contracts.py
+          if find tests/contracts -name 'test_*.py' -print -quit | grep -q .; then
+            uv run pytest -q tests/contracts
+          fi
+
+      - name: global rules (secrets / repair limits / permissions)
+        run: uv run python tools/check_global_rules.py .
+
+      - name: production image digest contract
+        run: uv run python tools/image_digests.py infra/compose/prod.docker-compose.yml
+
+      # The console is part of the product; its types come from the OpenAPI snapshot,
+      # so a stale snapshot or a hand-edited client must fail here too.
+      - name: setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.3
+
+      - name: web install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: web typecheck
+        run: pnpm --filter web typecheck
+
+      - name: web lint
+        run: pnpm --filter web lint
+
+      - name: web production build
+        run: pnpm --filter web build
+        env:
+          NEXT_PUBLIC_REVIVE_API_URL: "/"
+
+  # The three production images are only ever exercised here: the DSH dev sandbox has
+  # no Docker daemon, so without this job the Dockerfiles would never be built at all.
+  # Build-only (no push): the tag-driven release workflow is the one that publishes.
+  images:
+    name: build production images (api / worker / web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: Dockerfile.api
+          - name: worker
+            dockerfile: Dockerfile.worker
+          - name: web
+            dockerfile: Dockerfile.web
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: setup buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: build ${{ matrix.name }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: true
+          tags: reviveos/${{ matrix.name }}:ci
+
+      - name: smoke the api image (health endpoint must answer)
+        if: matrix.name == 'api'
+        run: |
+          set -euo pipefail
+          docker run -d --name revive-api-smoke -p 8000:8000 \
+            -e REVIVE_ENV=dev reviveos/api:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz | grep -q '"status":"ok"'; then
+              echo "healthz ok after ${attempt}s"
+              docker rm -f revive-api-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "api image did not become healthy" >&2
+          docker logs revive-api-smoke >&2 || true
+          docker rm -f revive-api-smoke
+          exit 1
+
+      - name: verify the web image serves the exported console
+        if: matrix.name == 'web'
+        run: |
+          set -euo pipefail
+          docker run -d --name revive-web-smoke -p 8080:8080 reviveos/web:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/ | grep -q 'ReviveOS'; then
+              echo "console served after ${attempt}s"
+              docker rm -f revive-web-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "web image did not serve the console" >&2
+          docker logs revive-web-smoke >&2 || true
+          docker rm -f revive-web-smoke
+          exit 1
